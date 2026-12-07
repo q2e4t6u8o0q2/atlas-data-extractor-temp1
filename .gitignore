@@ -1,0 +1,11 @@
+build/
+dist/
+.venv/
+python/
+__pycache__/
+# what the tool downloads and saves while you use it
+app/library/
+app/logs/
+app/data/review/
+app/data/tables/
+app/data/*.bak

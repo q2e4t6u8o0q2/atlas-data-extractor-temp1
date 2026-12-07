@@ -1,0 +1,98 @@
+{
+ "equity": {
+  "url": "https://nsearchives.nseindia.com/content/equities/EQUITY_L.csv",
+  "fetched": "2026-10-15",
+  "rows": 2605,
+  "name": "All NSE-listed shares"
+ },
+ "nifty50": {
+  "url": "https://nsearchives.nseindia.com/content/indices/ind_nifty50list.csv",
+  "fetched": "2026-10-15",
+  "rows": 50,
+  "name": "NIFTY 50"
+ },
+ "niftynext50": {
+  "url": "https://nsearchives.nseindia.com/content/indices/ind_niftynext50list.csv",
+  "fetched": "2026-10-15",
+  "rows": 50,
+  "name": "NIFTY NEXT 50"
+ },
+ "nifty100": {
+  "url": "https://nsearchives.nseindia.com/content/indices/ind_nifty100list.csv",
+  "fetched": "2026-10-15",
+  "rows": 100,
+  "name": "NIFTY 100"
+ },
+ "nifty500": {
+  "url": "https://nsearchives.nseindia.com/content/indices/ind_nifty500list.csv",
+  "fetched": "2026-10-15",
+  "rows": 501,
+  "name": "NIFTY 500"
+ },
+ "niftybank": {
+  "url": "https://nsearchives.nseindia.com/content/indices/ind_niftybanklist.csv",
+  "fetched": "2026-10-15",
+  "rows": 14,
+  "name": "NIFTY BANK"
+ },
+ "niftyit": {
+  "url": "https://nsearchives.nseindia.com/content/indices/ind_niftyitlist.csv",
+  "fetched": "2026-10-15",
+  "rows": 10,
+  "name": "NIFTY IT"
+ },
+ "niftyauto": {
+  "url": "https://nsearchives.nseindia.com/content/indices/ind_niftyautolist.csv",
+  "fetched": "2026-10-15",
+  "rows": 15,
+  "name": "NIFTY AUTO"
+ },
+ "niftyfmcg": {
+  "url": "https://nsearchives.nseindia.com/content/indices/ind_niftyfmcglist.csv",
+  "fetched": "2026-10-15",
+  "rows": 15,
+  "name": "NIFTY FMCG"
+ },
+ "niftypharma": {
+  "url": "https://nsearchives.nseindia.com/content/indices/ind_niftypharmalist.csv",
+  "fetched": "2026-10-15",
+  "rows": 20,
+  "name": "NIFTY PHARMA"
+ },
+ "niftymetal": {
+  "url": "https://nsearchives.nseindia.com/content/indices/ind_niftymetallist.csv",
+  "fetched": "2026-10-15",
+  "rows": 15,
+  "name": "NIFTY METAL"
+ },
+ "niftyenergy": {
+  "url": "https://nsearchives.nseindia.com/content/indices/ind_niftyenergylist.csv",
+  "fetched": "2026-10-15",
+  "rows": 40,
+  "name": "NIFTY ENERGY"
+ },
+ "niftyrealty": {
+  "url": "https://nsearchives.nseindia.com/content/indices/ind_niftyrealtylist.csv",
+  "fetched": "2026-10-15",
+  "rows": 10,
+  "name": "NIFTY REALTY"
+ },
+ "niftyfin": {
+  "url": "https://nsearchives.nseindia.com/content/indices/ind_niftyfinancelist.csv",
+  "fetched": "2026-10-15",
+  "rows": 20,
+  "name": "NIFTY FINANCIAL SERVICES"
+ },
+ "niftymidcap100": {
+  "url": "https://nsearchives.nseindia.com/content/indices/ind_niftymidcap100list.csv",
+  "fetched": "2026-10-15",
+  "rows": 100,
+  "name": "NIFTY MIDCAP 100"
+ },
+ "niftysmallcap100": {
+  "url": "https://nsearchives.nseindia.com/content/indices/ind_niftysmallcap100list.csv",
+  "fetched": "2026-10-15",
+  "rows": 100,
+  "name": "NIFTY SMALLCAP 100"
+ }
+}

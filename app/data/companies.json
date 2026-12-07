@@ -1,0 +1,68 @@
+{
+  "benchmark": {
+    "name": "Nifty 50",
+    "symbol": "^NSEI"
+  },
+  "companies": {
+    "Asian Paints": {
+      "symbol": "ASIANPAINT.NS",
+      "aliases": [
+        "asianpaints"
+      ]
+    },
+    "Hindustan Unilever": {
+      "symbol": "HINDUNILVR.NS",
+      "aliases": [
+        "hul",
+        "hindustan unilever limited"
+      ]
+    },
+    "Titan": {
+      "symbol": "TITAN.NS",
+      "aliases": [
+        "titan company"
+      ]
+    },
+    "Ola Electric": {
+      "symbol": "OLAELEC.NS",
+      "aliases": [
+        "olaelectric",
+        "ola electric mobility",
+        "ola electric mobility limited",
+        "olaelec"
+      ]
+    }
+  },
+  "macro": [
+    {
+      "key": "brent",
+      "symbol": "BZ=F",
+      "name": "Brent crude oil (USD/barrel)"
+    },
+    {
+      "key": "usdinr",
+      "symbol": "INR=X",
+      "name": "Rupees per US dollar (up = weaker rupee)"
+    },
+    {
+      "key": "india_vix",
+      "symbol": "^INDIAVIX",
+      "name": "India VIX (market fear gauge)"
+    },
+    {
+      "key": "gold",
+      "symbol": "GC=F",
+      "name": "Gold (USD/ounce)"
+    },
+    {
+      "key": "freight",
+      "symbol": "BDRY",
+      "name": "Dry-bulk shipping cost proxy (Breakwave BDRY ETF)"
+    },
+    {
+      "key": "us10y",
+      "symbol": "^TNX",
+      "name": "US 10-year government bond yield"
+    }
+  ]
+}
