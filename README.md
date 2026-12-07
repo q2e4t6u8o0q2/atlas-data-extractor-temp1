@@ -21,7 +21,15 @@ Everything stays on your PC. The tool only opens at http://127.0.0.1:8090 on the
 
 Windows only. Covers companies listed on NSE (India).
 
-## Install (no Python needed)
+## Install (no Python or git needed)
+
+Quickest: paste this into PowerShell. It downloads the release, extracts it and runs Install.bat.
+
+```powershell
+$z="$env:TEMP\ade.zip"; Invoke-WebRequest https://github.com/q2e4t6u8o0q2/atlas-data-extractor-temp1/releases/latest/download/AtlasDataExtractor-win64.zip -OutFile $z; Expand-Archive $z "$env:TEMP\ade" -Force; & "$env:TEMP\ade\AtlasDataExtractor\Install.bat"
+```
+
+Or by hand:
 
 1. Download `AtlasDataExtractor-win64.zip` from the [Releases](../../releases/latest) page.
 2. Right-click the zip, choose **Extract All**, and open the extracted folder.
@@ -49,12 +57,12 @@ The **Save to a file first** CSV goes to your browser's Downloads folder.
 
 ## Run from source
 
-You need Python 3.12 on Windows.
+You need git and Python 3.12 on Windows. Most people should use the install above instead.
 
-```
+```powershell
 git clone https://github.com/q2e4t6u8o0q2/atlas-data-extractor-temp1
 cd atlas-data-extractor-temp1
-"Atlas Data Extractor.bat"
+& ".\Atlas Data Extractor.bat"
 ```
 
 The first run makes a `.venv` and installs `requirements.txt`. Options: `--port 8091` and `--no-browser`.
