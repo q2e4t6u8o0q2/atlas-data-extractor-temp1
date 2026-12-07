@@ -176,7 +176,7 @@ def value_columns(rows):
         h = " ".join(r[j] for r in head if j < len(r))
         if re.search(r"\bnotes?\b|quarter|three months|six months|nine months", h, re.I):
             continue
-        years = re.findall(r"\b(?:19|20)\d{2}\b", h)
+        years = re.findall(r"\b(?:19|20)\d{2}\b(?![.,]\d)", h)   # an amount like 1921.00 is no year
         yrange = re.search(r"\b((?:19|20)\d{2})\s*[-–/]\s*(\d{2})\b", h)
         year = int(years[-1]) if years else None
         if yrange:
@@ -252,13 +252,23 @@ def word_candidates(words, page_text, company, page_id, fy):
     if not y:
         return []
     rows = [["Particulars", f"Year ended 31.03.{y}", f"Year ended 31.03.{y - 1}"]]
-    for r in fincheck.rows_from_words(words):
+    printed = fincheck.rows_from_words(words)
+    for r in printed:
         label, vals = fincheck._split_row(r, 2)
         if vals and label:
             rows.append([label] + [f"{v:.2f}" for v in vals])
+    block, parts = fincheck.revenue_block(printed), {}
+    if block:   # revenue printed as separate lines only: add them up and keep the printed parts
+        _, now, before = block
+        rows.append(["Revenue from operations", f"{sum(now):.2f}", f"{sum(before):.2f}"])
+        parts = {round(sum(v), 2): ";".join(str(x) for x in v) for v in (now, before) if len(v) > 1}
     meta = table_meta(rows, page_text)
     meta["kind"] = "lines"
-    return table_candidates(rows, meta, company, page_id)
+    out = table_candidates(rows, meta, company, page_id)
+    for c in out:
+        if c["field"] == "revenue" and c["value"] in parts:
+            c["parts"] = parts[c["value"]]
+    return out
 
 
 REVIEW = lambda: fx._data() / "review" / "pending.csv"

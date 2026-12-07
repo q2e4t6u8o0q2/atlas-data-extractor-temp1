@@ -301,11 +301,75 @@ def continuation_pages(texts, pages):
     return sorted({p + 1 for p in pages if p + 1 not in pages and _same_statement(texts, p, p + 1)})
 
 
+def _halves(words):
+    """A printed spread (two A4 pages on one PDF page) -> [left words, right words]; any other page -> [words].
+    Reading the halves apart stops a line in one column from breaking a row in the other (Asian Paints FY26)."""
+    if not words or max(w[2] for w in words) < 900:
+        return [words]
+    mid = (min(w[0] for w in words) + max(w[2] for w in words)) / 2
+    for g in sorted(range(int(mid) - 60, int(mid) + 60), key=lambda g: abs(g - mid)):
+        if any(w[0] < g < w[2] for w in words):
+            continue
+        sides = [[w for w in words if w[2] <= g], [w for w in words if w[0] >= g]]
+        # both sides must hold labels and amounts: a gutter between one table's labels and its numbers is no spread
+        if all(sum(bool(re.search(r"\d,\d{3}|\d\.\d\d", w[4])) for w in s) >= 10
+               and sum(bool(re.search(r"[A-Za-z]{3}", w[4])) for w in s) >= 10 for s in sides):
+            return sides
+    return [words]
+
+
+def _name_equity_total(rows):
+    """'Equity Share Capital / Other Equity / [attributable, non-controlling] / <amounts with no label>': name that
+    last line 'Total equity', only when it is exactly the sum of the lines above."""
+    def last2(r):
+        v = [_val(c) for c in r[1:]][-2:]
+        return v if len(v) == 2 and None not in v else None
+    for i, r in enumerate(rows):
+        if _norm(r[0]) != "other equity" or not i or "equity share capital" not in _norm(rows[i - 1][0]):
+            continue
+        share, other, nci = last2(rows[i - 1]), last2(r), [0, 0]
+        if not share or not other:
+            continue
+        for r2 in rows[i + 1:i + 5]:
+            if "non-controlling" in _norm(r2[0]) and last2(r2):
+                nci = last2(r2)
+            elif not r2[0].strip() and last2(r2):
+                if all(abs(t - a - b - c) <= 0.05 for t, a, b, c in zip(last2(r2), share, other, nci)):
+                    r2[0] = "Total equity"
+                break
+    return rows
+
+
+def revenue_block(rows):
+    """A 'Revenue from operations' heading with its lines below and no total of its own -> (heading, [this year's
+    parts], [last year's parts]), only when the lines plus other income equal the printed total income."""
+    for i, r in enumerate(rows):
+        label, vals = _split_row(r, 2)
+        if not re.fullmatch(r"(?:i\.? )?revenue from operations", label) or vals:
+            continue
+        parts = []
+        for k, r2 in enumerate(rows[i + 1:], i + 1):
+            l2, v2 = _split_row(r2, 2)
+            if re.search(r"other income", l2) and v2:
+                total = next((v for l, v in (_split_row(x, 2) for x in rows[k + 1:k + 3])
+                              if l.startswith("total income") and v), None)
+                if parts and total and all(abs(sum(p[c] for p in parts) + v2[c] - total[c]) <= 0.05 for c in (0, 1)):
+                    return r[0], [p[0] for p in parts], [p[1] for p in parts]
+                break
+            if v2:
+                parts.append(v2)
+    return None
+
+
 def rows_from_words(words):
     """Printed lines as rows, from PyMuPDF words (x0, y0, x1, y1, text, ...): the fallback when the table reader
     finds no table on a page (results PDFs). Each row = [label, number, number, ...]."""
+    return _name_equity_total([r for side in _halves(words or []) for r in _rows(side)])
+
+
+def _rows(words):
     lines = []
-    for w in sorted(words or [], key=lambda w: ((w[1] + w[3]) / 2, w[0])):
+    for w in sorted(words, key=lambda w: ((w[1] + w[3]) / 2, w[0])):
         yc = (w[1] + w[3]) / 2
         if lines and abs(lines[-1][0] - yc) <= 2.5:
             lines[-1][1].append(w)

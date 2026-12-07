@@ -123,8 +123,11 @@ def matches(q):
 
 def summary(rv):
     groups = []
+    year = int(re.sub(r"\D", "", (rv.get("report") or {}).get("fy", "")) or 0)
     for g in rv["groups"]:
         if g["basis"] not in ("standalone", "consolidated"):   # scope not read: never saved, just noise
+            continue
+        if year and g["fy"] not in (f"FY{year}", f"FY{year - 1}"):   # a report states this year and last year only
             continue
         ok, bad = [], []
         for f in pt.FIELDS:
