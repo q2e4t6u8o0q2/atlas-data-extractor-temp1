@@ -70,13 +70,47 @@ def already_logged(digest):
     return False
 
 
-def auto_key(company, fy, doc):
-    """Short readable document key, e.g. 'Asian Paints', 'FY2025', 'Annual Report' -> 'AP-FY2025-AR'."""
+def company_prefix(company, symbol=""):
+    """The document-key prefix for a company, the same one every time: the prefix its documents already use in the
+    library (HUL for Hindustan Unilever, set by hand earlier), else its NSE symbol from companies.json, else initials.
+    Before, 'Hindustan Unilever' gave HU- while its results were HUL-, so approvals and chat missed the new report."""
     ini = lambda s: "".join(w[0] for w in re.findall(r"[A-Za-z0-9]+", s) if w.lower() not in ("ltd", "limited"))[:5].upper()
-    return f"{ini(company)}-{lib.slug(fy).upper()}-{ini(doc)}"
+    norm = lambda n: re.sub(r"[^a-z0-9]", "", re.sub(r"(?<![a-z])(limited|ltd|pvt|private)(?![a-z])", "", n.lower()))
+    want = norm(company)
+    seen = {}
+    if lib.ENTRIES.exists():
+        for f in sorted(lib.ENTRIES.glob("*.jsonl")):
+            try:
+                with open(f, encoding="utf-8") as fh:
+                    first = json.loads(fh.readline() or "{}")
+            except (OSError, ValueError):
+                continue
+            if norm(str(first.get("company", ""))) == want:
+                seen.setdefault(f.stem.split("-FY")[0].split("-Q")[0], 0)
+    if seen:
+        return sorted(seen, key=lambda k: (len(k) < 3, -len(k)))[0] if len(seen) > 1 else next(iter(seen))
+    try:
+        import factors as fx
+        for name, c in (fx.companies_cfg() or {}).items():
+            if norm(name) == want or want in {norm(a) for a in c.get("aliases", [])}:
+                sym = re.sub(r"\.(NS|BO)$", "", c.get("symbol", ""))
+                if re.fullmatch(r"[A-Za-z0-9&]{2,20}", sym):
+                    return sym.upper().replace("&", "")
+    except Exception:  # noqa: BLE001
+        pass
+    return re.sub(r"[^A-Z0-9]", "", symbol.upper()) or ini(company)   # the NSE symbol is unique; initials are not (Infosys and ITC were both I-)
 
 
-def ingest(pdf, company, fy, doc, url="", key="", refresh=False, progress=None):
+def auto_key(company, fy, doc, symbol=""):
+    """Short readable document key, e.g. 'Asian Paints', 'FY2025', 'Annual Report' -> 'ASIANPAINT-FY2025-AR'
+    (prefix: see company_prefix, so the same company always gets the same one)."""
+    ini = lambda s: "".join(w[0] for w in re.findall(r"[A-Za-z0-9]+", s) if w.lower() not in ("ltd", "limited"))[:5].upper()
+    return f"{company_prefix(company, symbol)}-{lib.slug(fy).upper()}-{ini(doc)}"
+
+
+def ingest(pdf, company, fy, doc, url="", key="", refresh=False, progress=None, text_only=False):
+    """text_only: plain page text only (about 0.05 s a page instead of 4-15 s), enough to cite doc + page in chat;
+    each page row says read="text" so a full table read can be queued later (queue_full_reads.py)."""
     pdf = Path(pdf)
     digest = sha256(pdf)
     logged = []
@@ -103,7 +137,11 @@ def ingest(pdf, company, fy, doc, url="", key="", refresh=False, progress=None):
         n = d.page_count
         pages = []
         for i, p in enumerate(d, start=1):
-            pages.append((i, extract_page(p)))
+            if text_only:
+                t = p.get_text()
+                pages.append((i, {"text": t, "raw_text": t, "read": "text"}))
+            else:
+                pages.append((i, {**extract_page(p), "read": "full"}))
             if progress and (i % 10 == 0 or i == n):
                 progress(i, n)
     skip = running_lines([p["raw_text"] for _, p in pages if len(p["raw_text"]) >= 40])

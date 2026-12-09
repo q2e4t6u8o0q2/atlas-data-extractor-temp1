@@ -243,7 +243,7 @@ def _run(job, step, short, name):
         step(f"Latest annual report: {r['from']}-{r['to'][2:]}, filed on NSE {r['published']}, {r['size']}")
         import ingest
         import library as lib
-        key = ingest.auto_key(name, fy, DOC)
+        key = ingest.auto_key(name, fy, DOC, short)
         have = lib.LIB / "originals" / f"{key}.pdf"
         if have.exists() and addco.reports().get(key, {}).get("url") == r["url"] and _complete(have, _expected_size(r["url"])):
             pdf = have
@@ -253,7 +253,7 @@ def _run(job, step, short, name):
             pdf = Path(tempfile.mkdtemp()) / "report.pdf"
             download(op, r["url"], pdf)
         job["report"] = {**r, "fy": fy}
-        res = addco.run_report(job, pdf, name, fy, DOC, r["published"], r["url"])   # adds its own steps
+        res = addco.run_report(job, pdf, name, fy, DOC, r["published"], r["url"], short)   # adds its own steps
         job["doc_key"] = res["doc_key"]
         step("Checking every figure")
         job["groups"] = summary(addco.review_doc(res["doc_key"]))
@@ -264,6 +264,11 @@ def _run(job, step, short, name):
             step(f"Found {len(job['links']['links'])} links in {job['links']['seconds']} s")
         except Exception as e:  # noqa: BLE001
             job["links_error"] = str(e)
+        try:   # every other official document and period for the company, never only the latest report
+            import sources
+            job["sources"] = sources.gather(short, name, step=step)
+        except Exception as e:  # noqa: BLE001
+            job["sources_error"] = str(e)
         job["state"] = "done"
     except Exception as e:  # noqa: BLE001
         job["state"], job["error"] = "failed", str(e)

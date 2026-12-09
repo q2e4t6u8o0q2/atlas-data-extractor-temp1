@@ -108,7 +108,7 @@ def _is_pdf(path):
         return f.read(5) == b"%PDF-"
 
 
-def run_report(job, pdf, company, fy, doc, published, url=""):
+def run_report(job, pdf, company, fy, doc, published, url="", symbol=""):
     import ingest
     import pdf_tables as pt
 
@@ -116,7 +116,7 @@ def run_report(job, pdf, company, fy, doc, published, url=""):
         job["steps"].append({"node": node, "text": text, "at": _now(), **kw})
 
     step("read", "Reading pages (about 13 s a page on this PC)")
-    key = ingest.auto_key(company, fy, doc)
+    key = ingest.auto_key(company, fy, doc, symbol)
     r = ingest.ingest(pdf, company, fy, doc, url, key,
                       progress=lambda i, n: job.update(progress={"page": i, "pages": n}))
     doc_key = r.get("doc_id") or key

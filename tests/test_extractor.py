@@ -60,3 +60,22 @@ def test_data_folder_comes_from_config(tmp_path, monkeypatch):
     assert s["library"] == tmp_path / "atlas" / "library"            # Atlas layout: library next to data
     monkeypatch.setenv("ATLAS_LIBRARY", str(tmp_path / "lib"))
     assert factors.settings()["library"] == tmp_path / "lib"
+
+
+def test_gather_lists_every_year_and_period_not_one_document(monkeypatch):
+    """The extractor used to read the latest annual report only. gather() must return the catalogue, per-period figures,
+    older documents and disagreements for the company."""
+    import sources
+    calls = {}
+    monkeypatch.setattr(sources.nf, "collect", lambda s, n, a, b: {"documents": 100, "periods": 70, "fields": 16, "disagreements": 2})
+    monkeypatch.setattr(sources.bf, "run", lambda s, n, k, a, b: calls.update(kinds=k, span=(a, b)) or {"ingested": ["X-FY2025-AR"], "gaps": []})
+    monkeypatch.setattr(sources, "_checks", lambda s: [{"status": "differs"}, {"status": "agrees"}])
+    out = sources.gather("TCS", "Tata Consultancy Services")
+    assert out["coverage"]["periods"] == 70 and calls["kinds"] == ("annual_report", "brsr") and calls["span"] == (2022, 2025)
+    assert len(out["checks"]) == 1   # only disagreements are reported, with both values and sources in the csv
+
+
+def test_document_key_uses_nse_symbol_not_initials(tmp_path, monkeypatch):
+    import ingest, library
+    monkeypatch.setattr(library, "ENTRIES", tmp_path / "none")
+    assert ingest.auto_key("Infosys", "FY2026", "Annual Report", "INFY") != ingest.auto_key("ITC", "FY2026", "Annual Report", "ITC")
