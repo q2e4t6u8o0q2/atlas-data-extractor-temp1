@@ -41,6 +41,7 @@ from fastapi.responses import HTMLResponse, JSONResponse, Response  # noqa: E402
 
 import addco  # noqa: E402
 import factors as fx  # noqa: E402
+import links_core  # noqa: E402
 import pdf_tables as pt  # noqa: E402
 import universe  # noqa: E402
 
@@ -190,6 +191,13 @@ def _run(job, step, short, name):
         job["doc_key"] = res["doc_key"]
         step("Checking every figure")
         job["groups"] = summary(addco.review_doc(res["doc_key"]))
+        try:   # links never stop the figures: a failure here only means no links card
+            step("Reading company links (subsidiaries, forex, dealers, suppliers' share)")
+            job["links"] = links_core.extract(str(pdf))
+            job["links"]["bad_quotes"] = [x["id"] for x in links_core.verify(str(pdf), job["links"]["links"])]
+            step(f"Found {len(job['links']['links'])} links in {job['links']['seconds']} s")
+        except Exception as e:  # noqa: BLE001
+            job["links_error"] = str(e)
         job["state"] = "done"
     except Exception as e:  # noqa: BLE001
         job["state"], job["error"] = "failed", str(e)
@@ -217,6 +225,29 @@ def save(job):
                    note=f"approved by {APPROVER} (add-company tool); every code check passed")
         saved.append(f"{g['fy']} {g['basis']}: {len(chosen)} figures")
     return {"company": co, "saved": saved, "skipped": skipped}
+
+
+def links_path():
+    return fx._data() / "links.json"
+
+
+def save_links(job, off=()):
+    """Approved links of this report into data/links.json (same shape Atlas reads). Replaces this report's earlier links."""
+    items = [x for x in (job.get("links") or {}).get("links", []) if x["id"] not in set(off) and x["id"] not in job["links"].get("bad_quotes", [])
+             and x.get("quote") and x.get("page")]
+    p = links_path()
+    d = json.loads(p.read_text(encoding="utf-8")) if p.exists() else {"version": 1, "companies": {}}
+    co = d["companies"].setdefault(job["name"], {"symbol": job["short"], "links": []})
+    now = _now()
+    rep = job["report"]
+    new = [{k: v for k, v in x.items() if k != "id"} | {"doc_key": job["doc_key"], "fy": rep["fy"], "report_url": rep["url"],
+                                                         "approved_by": APPROVER, "approved_at": now} for x in items]
+    co["links"] = [x for x in co["links"] if x.get("doc_key") != job["doc_key"]] + new
+    p.parent.mkdir(parents=True, exist_ok=True)
+    tmp = p.with_suffix(".json.tmp")
+    tmp.write_text(json.dumps(d, indent=1, ensure_ascii=False) + "\n", encoding="utf-8")
+    tmp.replace(p)
+    return len(new)
 
 
 # ---------------------------------------------------------------- web
@@ -301,7 +332,7 @@ def export(jid: str):
 
 
 @app.post("/yes/{jid}")
-def yes(jid: str):
+def yes(jid: str, body: dict = Body(default={})):
     job = JOBS.get(jid)
     if not job or job["state"] != "done":
         raise HTTPException(400, "Nothing to save yet")
@@ -309,6 +340,8 @@ def yes(jid: str):
         return job["result"]
     try:
         job["result"] = save(job)
+        if job.get("links"):
+            job["result"]["links_saved"] = save_links(job, body.get("off") or [])
     except (ValueError, KeyError) as e:
         raise HTTPException(400, str(e))
     return job["result"]
@@ -348,6 +381,21 @@ let ALT=[];
 async function start(m,alt){ALT=alt||ALT;clearInterval(timer);
   try{const r=await call('/start',{symbol:m.symbol});J=r.job;poll();timer=setInterval(poll,1500)}catch(e){out.innerHTML='<div class="card err">'+esc(e.message)+'</div>'}}
 window.pick=i=>{const m=ALT[i];ALT=ALT.filter((_,k)=>k!==i);start(m)};
+let OFF=new Set();
+const LB={group_company:'Group companies',region_revenue:'International revenue by region'};
+function linksCard(j){const L=j.links;if(!L)return j.links_error?'<div class="card err">Links not read: '+esc(j.links_error)+'</div>':'';
+  const r=j.report||{};const pg=x=>r.url?'<a href="'+esc(r.url)+'#page='+esc(x.page)+'" target="_blank" rel="noopener">p.'+esc(x.page)+'</a>':'p.'+esc(x.page);
+  const lab=t=>t.replace(/_/g,' ');let h='<div class="card"><h2>Company links <span class="m">'+L.links.length+' found in '+L.seconds+' s</span></h2>';
+  const c=L.coverage||{};if(c.brsr_page)h+='<p class="m">Checked against the report\\'s own list (p.'+c.brsr_page+'): '+c.matched+' of '+c.listed+' entities found.</p>';
+  h+=(L.warnings||[]).map(w=>'<p class="bad">⚠ '+esc(w)+'</p>').join('');
+  if((L.bad_quotes||[]).length)h+='<p class="bad">'+L.bad_quotes.length+' links failed the quote check and will not be saved.</p>';
+  const by={};L.links.forEach(x=>(by[x.type]=by[x.type]||[]).push(x));
+  for(const t in by){h+='<p class="m" style="margin:10px 0 2px"><b>'+esc(lab(t))+'</b></p>'+by[t].map(x=>{
+    const who=x.name?esc(x.name)+(x.country?' <span class="m">('+esc(x.country)+')</span>':''):esc(lab(t));
+    const tag=x.type==='group_company'?' <span class="m">'+esc(x.relation)+(x.status!=='active'?' · '+esc(x.status.replace(/_/g,' ')):'')+(x.held_via?' · via '+esc(x.held_via):'')+'</span>':'';
+    const bad=(L.bad_quotes||[]).includes(x.id);
+    return '<label class="row"><b>'+(j.result?'':'<input type="checkbox" value="'+x.id+'" '+(OFF.has(x.id)||bad?'':'checked')+(bad?' disabled':'')+'> ')+who+tag+'</b><span class="v">'+num(x.value)+' <span class="m">'+esc(x.unit)+' '+pg(x)+'</span></span></label>'}).join('')}
+  return h+'</div>'}
 async function poll(){let j;try{j=await call('/job/'+J)}catch(e){return}
   $('#go').disabled=j.state==='running';if(j.state!=='running')clearInterval(timer);
   const alt=ALT.length?'<div class="alt m">Wrong company? '+ALT.map((m,i)=>'<button onclick="pick('+i+')">'+esc(m.name)+' ('+esc(m.short)+')</button>').join('')+'</div>':'';
@@ -359,12 +407,13 @@ async function poll(){let j;try{j=await call('/job/'+J)}catch(e){return}
     for(const g of j.groups){n+=g.ok.length;
       h+='<div class="card"><h2>'+esc(g.fy)+' · '+esc(g.basis)+'</h2>'+g.ok.map(x=>'<div class="row"><b><span class="ok">✓</span> '+esc(x.name)+'</b><span class="v">'+num(x.value)+' <span class="m">'+pg(x)+'</span></span></div>').join('')+
         g.bad.map(x=>'<div class="row"><b><span class="bad">✗</span> '+esc(x.name)+'<br><span class="m">'+esc(x.why)+'</span></b><span class="v">'+num(x.value)+' <span class="m">'+pg(x)+'</span></span></div>').join('')+'</div>'}
+    h+=linksCard(j);
     h+=j.result?'<div class="card ok">Saved. '+esc(j.result.saved.join('; ')||'no figures')+(j.result.skipped.length?' <span class="bad">Not saved: '+esc(j.result.skipped.join('; '))+'</span>':'')+'</div>':
       '<div class="card"><p>Figures in '+esc(r.published?'the report filed '+r.published:'the report')+', in the unit the report prints (usually ₹ crore). ✓ = passed every check. ✗ = failed a check and will <b>not</b> be saved.</p>'+
-      '<button class="p" id="yes" '+(n?'':'disabled')+'>Yes, add '+esc(j.name)+(j.in_atlas?'':' to Atlas')+' and save '+n+' figures</button> <a href="/export/'+J+'"><button>Save to a file first</button></a> <button onclick="location.reload()">No</button>'+
+      '<button class="p" id="yes" '+(n?'':'disabled')+'>Yes, add '+esc(j.name)+(j.in_atlas?'':' to Atlas')+' and save '+n+' figures'+(j.links?' and the ticked links':'')+'</button> <a href="/export/'+J+'"><button>Save to a file first</button></a> <button onclick="location.reload()">No</button>'+
       '<p class="m">The file opens in Excel: every figure with its value, page, whether it passed, and a link to that page of the report. Saving the file changes nothing in Atlas.</p></div>'}
   out.innerHTML=h;const y=$('#yes');if(y)y.onclick=async()=>{y.disabled=true;y.textContent='Saving…';
-    try{await call('/yes/'+J,{});poll()}catch(e){y.disabled=false;y.textContent='Try again';alert(e.message)}}}
+    try{const off=[...document.querySelectorAll('.card input[type=checkbox]')].filter(b=>!b.checked).map(b=>b.value);await call('/yes/'+J,{off});poll()}catch(e){y.disabled=false;y.textContent='Try again';alert(e.message)}}}
 </script></html>"""
 
 
