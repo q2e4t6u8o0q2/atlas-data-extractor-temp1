@@ -133,7 +133,14 @@ def summary(rv):
         for f in pt.FIELDS:
             cands = g["fields"].get(f) or []
             best = next((c for c in cands if c["ok"]), None)
-            if best:
+            # two pages that both pass every check but print different amounts: the report has the figure twice
+            # (a summary table, a restated column) and code cannot tell which is the statement's; a person decides
+            other = next((c for c in cands if c["ok"] and best and c["page_id"] != best["page_id"]
+                          and abs(float(c["value"]) - float(best["value"])) > 0.005), None)
+            if other:
+                bad.append({"field": f, "name": NAMES.get(f, f), "value": best["value"], "page": best["page_id"].rsplit("-p", 1)[-1],
+                            "why": f"page {other['page_id'].rsplit('-p', 1)[-1]} prints {other['value']} for the same figure"})
+            elif best:
                 ok.append({"field": f, "name": NAMES.get(f, f), "value": best["value"], "page": best["page_id"].rsplit("-p", 1)[-1],
                            "id": best["id"], "unit": best.get("extracted_unit", "")})
             elif cands:

@@ -63,7 +63,8 @@ def on_page(value, text, parts=None):
 
 TITLE = re.compile(
     r"^\s*(?:[A-Z]\.\s+)?(?P<scope>standalone|consolidated)?\s*(?:audited\s+)?"
-    r"(?P<what>balance sheet|statement of profit (?:and|&) loss|statement of (?:the )?cash ?flows?|cash ?flow statement|"
+    r"(?P<what>balance sheet|(?:statement of )?profit (?:and|&) loss account|statement of profit (?:and|&) loss|"
+    r"statement of (?:the )?cash ?flows?|cash ?flow statement|"
     r"statement of (?:audited\s+)?(?:(?P<scope2>standalone|consolidated)\s+)?(?:audited\s+)?financial results|"
     r"(?:audited\s+)?(?P<scope3>standalone|consolidated)?\s*financial results|statement of assets and liabilities)\b",
     re.I)
@@ -73,6 +74,13 @@ BODY = {"cashflow": re.compile(r"cash flows? (?:from|generated from|used in) (?:
 CONTD = re.compile(r"\((?:contd|continued)", re.I)
 DATED = re.compile(r"\b(?:as at|as on|for the (?:year|quarter|period|half)|(?:year|quarter|period) ended)\b", re.I)
 NOTE_HEAD = re.compile(r"^\s*(?:notes?\b|note \d|[A-Z]\.\s|\d+(?:\.\d+)*\s)", re.I)
+# what may follow a title on its line: nothing, a bracket or punctuation, or its date. Anything else is a sentence
+# that happens to start with the words ('Balance Sheet growth even in a tight...', Bajaj Finance p.86)
+# a note reference: '2.1, 2.3', '(Refer to note 2.2)', and lettered notes '31(B)' / '47(b)' (Tata Motors FY26)
+NOTE_REF = re.compile(r"(?:\(?\s*refer(?:\s+to)?\s+notes?|notes?|and|\d+\s*\(\s*[a-z]{1,3}\s*\)|[\d.,()\s])+", re.I)
+NOTES_RUNNING = re.compile(r"^\s*notes? (?:to|forming part of)\b", re.I)
+PROSE = re.compile(r"\b(?:is|are|was|were|our|we|below|following|sets forth|table)\b", re.I)
+TITLE_REST = re.compile(r"^\s*(?:$|[(\[,:.\-–—/]|(?:as at|as on|for the|for year|year ended|of the)\b)", re.I)
 
 
 def _kind_of(what):
@@ -88,28 +96,46 @@ def page_titles(text):
     """Statement titles printed on the page: [{kind, basis, title}]. A spread can carry two (balance sheet + P&L).
     A title with no scope word reads as standalone: Indian filings always title group accounts 'Consolidated'."""
     out, seen = [], set()
-    lines = [l.strip() for l in (text or "").splitlines() if l.strip()]
-    # some reports put the title last in the PDF's text order (Aether FY26): a line that is only the title counts
-    # when the page itself opens with its date ('As at March 31,' / 'For the year ended March 31,') and the title
-    # names its scope (AP p.73's 'Balance Sheet' column header has none)
-    top_dated = bool(lines and DATED.match(lines[0]))
+    # one space between words: 'Statement of  Cash Flows' (DMart FY26) and tabs (ONGC FY26) are the same title
+    lines = [re.sub(r"\s+", " ", l).strip() for l in (text or "").splitlines() if l.strip()]
+    # some reports put the title last in the PDF's text order (Aether FY26, Tata Motors FY26): a line that is only
+    # the title counts when the page's own header, its first lines, carries the date ('As at March 31,' / 'Year
+    # ended', after the unit and 'Particulars') and the title names its scope (AP p.73's 'Balance Sheet' column
+    # header has none)
+    top_dated = any(DATED.search(l) for l in lines[:8])
+    # a page under a notes running head is a note, even when a note reprints a statement (Tata Motors FY26 note 47,
+    # p.448-449: the company's statements excluding its joint operation)
+    if any(NOTES_RUNNING.match(l) for l in lines[:2]):
+        return []
     for i, line in enumerate(lines):
         if len(line) > 110:
             continue
         m = TITLE.match(line)
-        if not m:
+        # a title starts with a capital (sentences in notes run on in lower case) and has no prose after it
+        if not m or line[0].islower() or not TITLE_REST.match(line[m.end():]):
             continue
+        # a heading followed by a sentence is a section of prose about the statement (Tata Motors FY26 MD&A p.221:
+        # 'Balance Sheet' then 'Below is a break up of ... our consolidated balance sheet as at March 31, 2026')
+        if i + 1 < len(lines) and PROSE.search(lines[i + 1]):
+            continue
+        # an unscoped title printed last in the text order (Tata Motors FY26 standalone p.375-377 put 'Balance
+        # Sheet' in the page footer): it counts when it sits in the page's last lines under a dated header
+        last = top_dated and i >= len(lines) - 6 and not line[m.end():].strip()
         # a real title carries its date ('as at 31st March', 'for the year ended'); column headers like
         # 'Balance Sheet / Deferred Tax' inside a note table do not
-        if not DATED.search(line[m.end():] + " " + (lines[i + 1] if i + 1 < len(lines) else "")) and not CONTD.search(line) \
-                and not (top_dated and not line[m.end():].strip() and (m.group("scope") or m.group("scope2") or m.group("scope3"))):
+        # a title that stands alone on its line may have the unit line, 'Particulars' and 'Note' before its date
+        # (TCS, Infosys, Bajaj Finance), so look up to 6 lines on; a title with text after it keeps the 1-line rule
+        ahead = lines[i + 1:i + 7] if not line[m.end():].strip() else lines[i + 1:i + 2]
+        if not DATED.search(line[m.end():] + " " + " ".join(ahead)) and not CONTD.search(line) \
+                and not (top_dated and not line[m.end():].strip() and (m.group("scope") or m.group("scope2") or m.group("scope3"))) \
+                and not last:
             continue
         scope = (m.group("scope") or m.group("scope2") or m.group("scope3") or "").lower()
         if (_kind_of(m.group("what")), scope) in seen:
             continue
         seen.add((_kind_of(m.group("what")), scope))
         out.append({"kind": _kind_of(m.group("what")), "basis": scope or "standalone", "title": line,
-                    "scope_printed": bool(scope)})
+                    "scope_printed": bool(scope), "results": "financial results" in m.group("what").lower()})
     return out
 
 
@@ -170,6 +196,7 @@ def table_label(kind, basis, text, prev_text="", page=None):
 def _norm(label):
     label = re.sub(r"\s+", " ", (label or "")).strip().lower()
     label = re.sub(r"^[\(\[]?[a-z0-9ivx]{1,4}[\)\].]\s+", "", label)
+    label = re.sub(r"^(?:i{1,3}|iv|vi{0,3}|ix|xi{0,3})\s+(?=[a-z(])", "", label)   # bare 'I Revenue', 'VII Profit' (ONGC)
     label = re.sub(r"^[-–]\s*", "", label)                      # '- Other financial assets'
     return re.sub(r"^total\s*[-–]\s*", "total ", label)          # 'TOTAL - ASSETS' (results PDFs)
 
@@ -225,18 +252,77 @@ def _row_values(rows, pattern, n=2, block_until=None):
     return None
 
 
+# Profit before tax as Indian statements print it: plain, or before the share of associates' profit (Reliance FY26),
+# never 'before exceptional items and tax' (that is a line above it)
+PBT = r"^profit before tax\b(?!.*exceptional)|^profit before share of (?!.*exceptional)(?:net )?(?:profit|\(?loss\)?|profit ?/ ?\(loss\)).*\band tax\b"
+
+# A part may be a tuple of patterns: tried in order, the first that finds a row with values wins. The loose cash
+# flow forms ('Cash flow from/(used in) financing activities' with no 'Net', DMart FY26) come after the 'Net' form,
+# so a 'Cash flow from operating activities' subtotal before tax is never taken when the net line is printed.
 IDENTITIES = {
-    "balance": [("total assets = total equity and liabilities", r"^total assets\b", [r"^total equity and liabilities\b"], "eq")],
+    "balance": [("total assets = total equity and liabilities", r"^total assets\b",
+                 [r"^total (?:equity and liabilities|liabilities and equity)\b"], "eq")],
     # 'total income = revenue + other income' was tried and dropped: revenue is often a heading over its lines and
     # results pages print it in many shapes, so it raised false alarms on correct figures.
     "income": [("profit for the year = profit before tax - tax", r"^(?:net )?profit (?:for the (?:year|period)|after tax)\b(?!.*attributable)",
-                [r"^profit before tax\b(?!.*exceptional)", r"^(?:total )?tax expenses?\b|^total tax\b|^income tax expense\b"], "diff")],
+                [PBT, r"^(?:total )?tax expenses?\b|^total tax\b|^income tax expense\b"], "diff")],
     "cashflow": [("net change in cash = operating + investing + financing",
                   # '(A+B+C)' marks the net change row even when its words print oddly (Aether FY26)
-                  r"^net (?:increase|decrease|change|\(decrease\)|increase ?/ ?\(decrease\))|\(a ?\+ ?b ?\+ ?c\)",
-                  [r"net cash .*operating activities", r"net cash .*investing activities",
-                   r"net cash .*financing activities(?!.*\(a ?\+)"], "sum")],
+                  # the row must be about cash: 'Net change in other short-term borrowings' is a financing line
+                  # (Tata Motors FY26 p.272)
+                  r"^net (?:increase|decrease|change|\(decrease\)|increase ?/ ?\(decrease\))(?=.*\bcash\b)|\(a ?\+ ?b ?\+ ?c\)",
+                  [(r"net cash .*operating activities", r"^cash (?:flows? )?(?:generated )?(?:from|used in)\b.*operating activities"),
+                   (r"net cash .*investing activities", r"^cash (?:flows? )?(?:generated )?(?:from|used in)\b.*investing activities"),
+                   (r"net cash .*financing activities(?!.*\(a ?\+)",
+                    r"^cash (?:flows? )?(?:generated )?(?:from|used in)\b.*financing activities(?!.*\(a ?\+)")], "sum",
+                  # added only when printed between the financing total and the net change (HDFC Bank, SBI). The same
+                  # words also appear inside operating activities (Asian Paints, Reliance) and after the net change
+                  # (Infosys), where they are not part of this sum
+                  [r"^(?:net )?effect of\b.*(?:exchange|foreign currency|translation)"])],
 }
+CASH_OPEN = r"^cash and cash equivalents (?:at (?:the )?(?:beginning|start)\b|as at 1st april\b)"
+CASH_CLOSE = r"^cash and cash equivalents (?:at (?:the )?end of\b|as at 31st march\b)"
+
+
+def _between(tables, after, before, pattern):
+    """{column rank: value} of the first row matching `pattern` printed after the row matching `after` and before the
+    row matching `before`, in print order across the statement's pages; {} when there is none in that slot."""
+    first = lambda rx: next((k for k, (l, v) in enumerate(seq) if v and any(re.search(x, l, re.I) for x in
+                                                                           (rx if isinstance(rx, tuple) else (rx,)))), None)
+    seq = [_split_row(r, 2) for rows in tables for r in rows]   # printed lines first (statement_tables' order)
+    a, b = first(after), first(before)
+    if a is None or b is None:
+        return {}
+    for label, vals in seq[a + 1:b]:
+        if vals and re.search(pattern, label, re.I):
+            return dict(enumerate(vals))
+    return {}
+
+
+def _plain_totals(rows):
+    """Values of the rows labelled just 'Total', in print order (bank Forms A and B use no other total label)."""
+    out = []
+    for r in rows:
+        label, vals = _split_row(r, 2)
+        if label == "total" and vals:
+            out.append(vals)
+    return out
+
+
+def _bank_identity(kind, tables):
+    """Banks print Form A (balance sheet: 'Capital and liabilities ... Total' = 'Assets ... Total') and Form B
+    (profit and loss account: income 'Total' - expenditure 'Total' = net profit). [(name, printed, parts give)]."""
+    rows = [r for t in tables[:1] for r in t]   # the statement's own page: totals of an overleaf page are another block
+    labels = {_split_row(r, 2)[0] for r in rows}
+    totals = _plain_totals(rows)
+    if kind == "balance" and "capital and liabilities" in labels and len(totals) >= 2:
+        return [("capital and liabilities = assets (bank form)", totals[1][i], totals[0][i]) for i in (0, 1)]
+    if kind == "income" and {"interest earned", "interest expended"} <= labels and len(totals) >= 2:
+        net = _row_values(rows, r"^(?:consolidated )?net profit (?:for the (?:year|period))\b", 2)
+        if net:
+            return [("net profit = income - expenditure (bank form)", net[i], totals[0][i] - totals[1][i])
+                    for i in (0, 1) if i in net]
+    return []
 
 
 def adds_up(kind, tables, cols_of):
@@ -247,16 +333,20 @@ def adds_up(kind, tables, cols_of):
         return {"check": "adds_up", "status": "na", "why": "no arithmetic rule for this field"}
 
     def lookup(pattern):
-        block = r"^other income\b|^total income\b" if "revenue" in pattern else None
-        merged = {}
-        for rows in tables:
-            for i, v in (_row_values(rows, pattern, 2, block) or {}).items():
-                merged.setdefault(i, v)
-        return merged
+        for one in (pattern if isinstance(pattern, tuple) else (pattern,)):
+            block = r"^other income\b|^total income\b" if "revenue" in one else None
+            merged = {}
+            for rows in tables:
+                for i, v in (_row_values(rows, one, 2, block) or {}).items():
+                    merged.setdefault(i, v)
+            if merged:
+                return merged
+        return {}
 
     found, bad = [], []
-    for name, total_rx, part_rx, how in IDENTITIES[kind]:
+    for name, total_rx, part_rx, how, *optional in IDENTITIES[kind]:
         total, parts = lookup(total_rx), [lookup(p) for p in part_rx]
+        extra = [_between(tables, part_rx[-1], total_rx, p) for p in (optional[0] if optional else [])]
         tax_lines = None
         if how == "diff" and not parts[1]:   # no total tax line: current + deferred tax, printed with their own signs
             cur, dfd = lookup(r"^current tax\b"), lookup(r"^deferred tax\b")
@@ -272,7 +362,19 @@ def adds_up(kind, tables, cols_of):
                 ps = [p.get(i) for p in parts]
                 if any(p is None for p in ps):
                     continue
-                got = ps[0] if how == "eq" else ps[0] - abs(ps[1]) if how == "diff" else sum(ps)
+                got = ps[0] if how == "eq" else ps[0] - abs(ps[1]) if how == "diff" else \
+                    sum(ps) + sum(x.get(i, 0.0) for x in extra)
+            found.append(name)
+            if abs(got - t) > max(1.0, abs(t) * 0.0005):
+                # a net change printed without its brackets (DMart FY26 consolidated: '452.04' for a fall from 355.48
+                # to (96.56)) still adds up when closing cash - opening cash agrees with the parts
+                opening, closing = lookup(CASH_OPEN), lookup(CASH_CLOSE)
+                if how == "sum" and abs(abs(got) - abs(t)) <= max(1.0, abs(t) * 0.0005) and i in opening \
+                        and i in closing and abs(closing[i] - opening[i] - got) <= max(1.0, abs(got) * 0.0005):
+                    continue
+                bad.append(f"{name}: printed {t:,.2f}, parts give {got:,.2f}")
+    if not found and tables:
+        for name, t, got in _bank_identity(kind, list(tables)):
             found.append(name)
             if abs(got - t) > max(1.0, abs(t) * 0.0005):
                 bad.append(f"{name}: printed {t:,.2f}, parts give {got:,.2f}")
@@ -399,9 +501,49 @@ def _rows(words):
     for r in rows:
         if merged and re.fullmatch(r"total", merged[-1][0].strip(), re.I) and all(x == "-" for x in merged[-1][1:]):
             merged[-1] = ["Total " + r[0]] + r[1:]
+        # a label printed a line above its amounts, the amounts' line holding only a note reference before them:
+        # 'Depreciation and amortization expenses' / '2.1, 2.3  2,394  2,619' (Infosys FY26),
+        # '... net of sale proceeds' / '(Refer to note 2.2)  (2,727)  (2,237)'
+        elif merged and len(merged[-1]) == 1 and re.search(r"[a-z]{3}", merged[-1][0], re.I) \
+                and NOTE_REF.fullmatch(r[0]) and re.search(r"\d|refer|note", r[0], re.I) and len(r) >= 3:
+            merged[-1] = [merged[-1][0]] + r[1:]
+        # a lettered note reference wrapped over two lines: 'Total revenue from operations 31' / '(B) 77,399 52,557'
+        # (Tata Motors FY26 standalone p.376)
+        elif merged and len(merged[-1]) == 2 and re.fullmatch(r"\d{1,3}", merged[-1][1].strip()) \
+                and re.search(r"[a-z]{3}", merged[-1][0], re.I) and len(r) >= 3 \
+                and re.fullmatch(r"\(\s*[a-z]{1,3}\s*\)", r[0].strip(), re.I):
+            merged[-1] = [merged[-1][0]] + r[1:]
         else:
             merged.append(r)
-    return merged
+    return _subtotal_columns(merged)
+
+
+def _subtotal_columns(rows):
+    """Some statements print a block's subtotal in its own column beside the block's last line: 'Current tax 1,097.25'
+    / 'Earlier years tax 11.64' / 'Deferred tax (497.31) 611.58 | 510.67 1,111.89' (Kaveri Seed FY26). Read as two
+    numbers per year, the last two numbers would be last year's line and last year's subtotal. When the lines above
+    add up to the second and fourth numbers, split the row into the line and a 'Total <heading>' row."""
+    out = []
+    for r in rows:
+        vals = [_val(c) for c in r[1:]]
+        if len(r) == 5 and None not in vals and out:
+            a, b, c, d = vals
+            parts, heading = [], None
+            for prev in reversed(out):
+                pv = [_val(x) for x in prev[1:]]
+                if len(prev) == 3 and None not in pv:
+                    parts.append(pv)
+                    continue
+                if len(prev) == 1:
+                    heading = prev[0]
+                break
+            if parts and heading and abs(sum(p[0] for p in parts) + a - b) <= 0.02 \
+                    and abs(sum(p[1] for p in parts) + c - d) <= 0.02:
+                name = re.sub(r"^less\s*:?\s*", "", _norm(heading)).rstrip(":").strip()
+                out += [[r[0], r[1], r[3]], [f"Total {name}", r[2], r[4]]]
+                continue
+        out.append(r)
+    return out
 
 
 def statement_tables(page, texts, tables_by_page, words_by_page=None):
@@ -442,10 +584,12 @@ def stored(field, value, unit, stored_row):
 
 # ---------------------------------------------------------------- one candidate, all checks
 
-def check_candidate(c, text, prev_text="", tables=(), cols_of=None, stored_row=None, page=None):
-    """c: a pending.csv row (field, value, basis, extracted_unit, parts). Returns {ok, checks}."""
+def check_candidate(c, text, prev_text="", tables=(), cols_of=None, stored_row=None, page=None, statement_text=None):
+    """c: a pending.csv row (field, value, basis, extracted_unit, parts). Returns {ok, checks}.
+    statement_text: the text of every page of the statement; the printed parts of a summed figure may sit on its
+    second page (borrowings split over a balance sheet's two pages)."""
     parts = [p for p in str(c.get("parts") or "").split(";") if p.strip()]
-    checks = [on_page(c["value"], text, parts or None),
+    checks = [on_page(c["value"], (statement_text or text) if parts else text, parts or None),
               statement(c["field"], c["basis"], text, prev_text, page),
               adds_up(field_kind(c["field"]), list(tables), cols_of) if cols_of else
               {"check": "adds_up", "status": "skip", "why": "statement tables not available"},

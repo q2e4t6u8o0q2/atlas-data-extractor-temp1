@@ -92,8 +92,15 @@ def meta(symbol):
     return {}
 
 
+def _plain(s):
+    """Name as people type it: '&' and 'and' are the same, dots and extra spaces dropped ('Oil and Natural Gas'
+    finds 'Oil & Natural Gas Corporation Limited')."""
+    s = re.sub(r"\s*&\s*", " AND ", (s or "").upper())
+    return re.sub(r"\s+", " ", re.sub(r"[.,]", "", s)).strip()
+
+
 def search(q, limit=20):
-    q = (q or "").strip().upper()
+    raw, q = (q or "").strip().upper(), _plain(q)   # symbols keep their '&' (M&M); names are compared plain
     if not q:
         return []
     import market
@@ -104,16 +111,16 @@ def search(q, limit=20):
         pool.setdefault(s, dict(v, symbol=s, atlas=False))
     scored = []
     for s, v in pool.items():
-        short, name = (v.get("short") or s).upper(), (v.get("name") or "").upper()
-        if short == q:
+        short, name = (v.get("short") or s).upper(), _plain(v.get("name"))
+        if short == raw:
             sc = 0
-        elif short.startswith(q):
+        elif short.startswith(raw):
             sc = 1
         elif name.startswith(q):
             sc = 2
         elif any(w.startswith(q) for w in re.split(r"[\s.&\-]+", name)):
             sc = 3
-        elif q in short or q in name:
+        elif raw in short or q in name:
             sc = 4
         else:
             continue

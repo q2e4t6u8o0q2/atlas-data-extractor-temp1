@@ -224,8 +224,10 @@ def check_one(c, texts, tables, stored, words=None):
     if p is None or p not in texts:
         return {"ok": False, "checks": [{"check": "on_page", "status": "skip", "why": "cited page not found in the stored PDF"}]}
     by_page = {k: [t["rows"] for t in v] for k, v in tables.items()}
+    pages = [p] + [q for q in (p + 1, p - 1) if fc._same_statement(texts, p, q)]
     return fc.check_candidate(c, texts[p], texts.get(p - 1, ""), fc.statement_tables(p, texts, by_page, words),
-                              pt.value_columns, stored.get((c["company"], c["fy"], c["basis"])), p)
+                              pt.value_columns, stored.get((c["company"], c["fy"], c["basis"])), p,
+                              chr(10).join(texts[q] for q in pages))
 
 
 def review_doc(doc_key):
@@ -245,9 +247,9 @@ def review_doc(doc_key):
         g["fields"].setdefault(c["field"], []).append(
             {k: c.get(k, "") for k in ("id", "value", "label", "page_id", "status", "extracted_unit", "parts", "warnings")}
             | {"ok": res["ok"], "verdict": fc.verdict(res["checks"]), "checks": res["checks"]})
-    for g in groups.values():   # passing candidates first
+    for g in groups.values():   # passing candidates first, then in page order (as numbers: 'p80' before 'p100')
         for f in g["fields"].values():
-            f.sort(key=lambda x: (not x["ok"], x["page_id"]))
+            f.sort(key=lambda x: (not x["ok"], _page_of(x["page_id"]) or 0, x["page_id"]))
     flags = []
     for p, ts in sorted(tables.items()):
         for t in ts:
