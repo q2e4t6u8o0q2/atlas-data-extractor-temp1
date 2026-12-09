@@ -51,12 +51,12 @@ def test_cut_off_pdf_is_not_accepted(tmp_path):
 
 def test_data_folder_comes_from_config(tmp_path, monkeypatch):
     import factors
-    monkeypatch.delenv("ATLAS_DATA_DIR", raising=False)
-    monkeypatch.delenv("ATLAS_LIBRARY_DIR", raising=False)
+    for k in ("ATLAS_DATA", "ATLAS_DATA_DIR", "ATLAS_LIBRARY", "ATLAS_LIBRARY_DIR"):
+        monkeypatch.delenv(k, raising=False)
     assert factors.settings()["data"] == APP / "data" or (APP / "settings.json").exists()
-    monkeypatch.setenv("ATLAS_DATA_DIR", str(tmp_path / "atlas" / "data"))
+    monkeypatch.setenv("ATLAS_DATA", str(tmp_path / "atlas" / "data"))
     s = factors.settings()
     assert s["data"] == tmp_path / "atlas" / "data"
     assert s["library"] == tmp_path / "atlas" / "library"            # Atlas layout: library next to data
-    monkeypatch.setenv("ATLAS_LIBRARY_DIR", str(tmp_path / "lib"))
+    monkeypatch.setenv("ATLAS_LIBRARY", str(tmp_path / "lib"))
     assert factors.settings()["library"] == tmp_path / "lib"

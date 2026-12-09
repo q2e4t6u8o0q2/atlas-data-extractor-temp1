@@ -20,7 +20,7 @@ ROOT = Path(__file__).parent
 
 def settings():
     """Where the extractor keeps its data. By default next to the program (app/data, app/library). To save straight
-    into Atlas instead, set ATLAS_DATA_DIR (and optionally ATLAS_LIBRARY_DIR) in the environment, or put the same
+    into Atlas instead, set ATLAS_DATA (and optionally ATLAS_LIBRARY), the same variables Atlas reads, in the environment, or put the same
     keys in app/settings.json: {"data_dir": "D:/.../atlas-kanishk/data", "library_dir": "D:/.../atlas-kanishk/library"}.
     Library defaults to a folder called `library` next to the data folder, which is Atlas's layout."""
     cfg = {}
@@ -30,13 +30,14 @@ def settings():
             cfg = json.loads(p.read_text(encoding="utf-8"))
         except ValueError:
             cfg = {}
-    data = os.getenv("ATLAS_DATA_DIR") or cfg.get("data_dir")
-    lib = os.getenv("ATLAS_LIBRARY_DIR") or cfg.get("library_dir")
+    env_data = os.getenv("ATLAS_DATA") or os.getenv("ATLAS_DATA_DIR")   # ATLAS_DATA: the same name Atlas itself reads
+    data = env_data or cfg.get("data_dir")
+    lib = os.getenv("ATLAS_LIBRARY") or os.getenv("ATLAS_LIBRARY_DIR") or cfg.get("library_dir")
     data = Path(data) if data else ROOT / "data"
     if lib:
         lib = Path(lib)
     else:
-        lib = data.parent / "library" if (os.getenv("ATLAS_DATA_DIR") or cfg.get("data_dir")) else ROOT / "library"
+        lib = data.parent / "library" if (env_data or cfg.get("data_dir")) else ROOT / "library"
     return {"data": data, "library": lib}
 
 

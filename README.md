@@ -75,9 +75,9 @@ Tell the extractor where Atlas's data folder is, and **Yes** writes companies, f
   {"data_dir": "D:/IMP/Claude/Atlas/code/atlas-kanishk/data"}
   ```
 
-- or set the environment variable `ATLAS_DATA_DIR` before starting it (the variable wins over the file).
+- or set the environment variable `ATLAS_DATA` before starting it (the same variable Atlas reads; it wins over the file).
 
-Reports go to the `library` folder next to that data folder (Atlas's layout); set `library_dir` / `ATLAS_LIBRARY_DIR` to put them elsewhere. Restart the extractor after changing either. Then you don't need the import script below.
+Reports go to the `library` folder next to that data folder (Atlas's layout); set `library_dir` / `ATLAS_LIBRARY` to put them elsewhere. Restart the extractor after changing either. Then you don't need the import script below.
 
 ### With the import script (recommended)
 
