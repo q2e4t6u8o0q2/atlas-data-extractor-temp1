@@ -55,6 +55,46 @@ Inside `%LOCALAPPDATA%\AtlasDataExtractor\app\`:
 
 The **Save to a file first** CSV goes to your browser's Downloads folder.
 
+If you started the tool from inside the Claude desktop app, Windows keeps the folder somewhere else:
+`%LOCALAPPDATA%\Packages\Claude_pzs8sxrjxfjjc\LocalCache\Local\AtlasDataExtractor\app\`.
+
+## Getting the data into Atlas
+
+The extractor saves to its own folder, not to Atlas. Atlas only lists companies that are in its own `data\companies.json`, so a company you extract won't show in Atlas until you import it.
+
+### With the import script (recommended)
+
+1. If you extracted on another PC, copy its `app\data` folder (at least `companies.json` and `financials.csv`) to this PC, for example to `D:\IMP\Claude\Atlas\import`.
+2. Double-click `D:\IMP\Claude\Scripts\Import extractor data.cmd`.
+3. Paste the path of that folder, or of either file in it, and press Enter. You can also drag the folder onto the .cmd file.
+4. The script:
+   - adds only the companies and figure rows Atlas doesn't have yet (running it twice adds nothing),
+   - turns ALL-CAPS names into normal case ("TITAGARH RAIL SYSTEMS" becomes "Titagarh Rail Systems"),
+   - keeps a `.bak` copy of each Atlas file before changing it,
+   - downloads share prices for the new companies from Yahoo Finance (needs internet and the `yfinance` package).
+5. When it says "Done", refresh the Atlas page. No restart needed.
+6. To share the companies with the team, commit and push `data\companies.json` and `data\financials.csv` in the Atlas repo. Price files are not in git, so each PC fetches its own (step 4 does this).
+
+The script writes to the Atlas copy set in the `ATLAS_DATA` line at the top of `D:\IMP\Claude\Scripts\import-extractor-data.py`. Change that line if you run Atlas from a different folder. To pick the folders from a command line instead:
+
+```powershell
+python D:\IMP\Claude\Scripts\import-extractor-data.py "<extractor data folder>" "<atlas data folder>"
+```
+
+Add `--no-prices` to skip the price download.
+
+### By hand
+
+1. Open the extractor's `companies.json`. Copy the new company's block (name, `symbol`, `aliases`) into the `"companies"` list of Atlas's `data\companies.json`. Keep a comma between blocks.
+2. Open the extractor's `financials.csv`. Copy that company's rows (not the header line) and paste them at the bottom of Atlas's `data\financials.csv`. The columns match.
+3. Fetch prices from the Atlas folder, using the symbol from step 1:
+
+   ```powershell
+   python -c "import fetch_prices as f; print(f.fetch('AETHER.NS'))"
+   ```
+
+4. Refresh the Atlas page.
+
 ## Run from source
 
 You need git and Python 3.12 on Windows. Most people should use the install above instead.
