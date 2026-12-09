@@ -17,6 +17,8 @@ You then choose one of these:
 - **Yes:** saves the figures that passed every check into `app\data\financials.csv` and adds the company to `app\data\companies.json`. Figures that failed a check are listed with the reason, never saved.
 - **No:** nothing is saved.
 
+It also reads the company links from the same report (no extra download, about 2 seconds): group companies with % held, JVs, overseas units, forex, regional revenue, exports, share of inputs from India, MSME share, trading-house and dealer concentration. Each link has its page and a quote copied from that page. The links appear in a second card with tick boxes; untick any you do not want. **Yes** saves the ticked ones to `data\links.json`. The card also shows how many of the report's own listed subsidiaries were found, and a warning if something (for example the forex table) was not found.
+
 Everything stays on your PC. The tool only opens at http://127.0.0.1:8090 on the same PC; it refuses other computers. It uses no AI and no API keys.
 
 Windows only. Covers companies listed on NSE (India).
@@ -50,6 +52,7 @@ Inside `%LOCALAPPDATA%\AtlasDataExtractor\app\`:
 
 - `data\financials.csv`: saved figures, one row per company, year and scope.
 - `data\companies.json`: companies added.
+- `data\links.json`: saved company links, each with its page and quote.
 - `data\review\`: every figure found, with its checks and approvals.
 - `library\originals\`: the downloaded annual reports (PDF).
 
