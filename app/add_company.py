@@ -91,18 +91,84 @@ def nse_reports(op, symbol):
     return sorted(out, key=lambda r: r["to"], reverse=True)
 
 
+def _mirrors(url):
+    """NSE's list hands out links on nsearchives.nseindia.in; the same files are on nsearchives.nseindia.com. Both sit
+    behind a CDN that sometimes ends a big PDF early without an error (Bharti Airtel FY2026: 22.2-22.4 MB of 22.7 MB,
+    no end-of-file marker, 0 readable pages), so download() resumes and checks; the other host is the fallback."""
+    alt = url.replace("nseindia.in/", "nseindia.com/")
+    return [url, alt] if alt != url else [url]
+
+
+def _expected_size(url):
+    """NSE puts the file size in the name: AR_29749_BHARTIARTL_2025_2026_A_22716516_11072026235841.pdf."""
+    m = re.search(r"_(\d{5,9})_\d{10,16}\.pdf$", url, flags=re.I)
+    return int(m.group(1)) if m else None
+
+
+def _complete(dest, want):
+    """True when the file is the whole PDF: the size NSE's file name states (if it states one), and it opens with at
+    least one readable page."""
+    if want and Path(dest).stat().st_size != want:
+        return False
+    with open(dest, "rb") as f:   # a whole PDF ends with %%EOF; a cut-off one stops mid-stream
+        f.seek(0, 2)
+        f.seek(max(0, f.tell() - 2048))
+        if b"%%EOF" not in f.read():
+            return False
+    try:
+        import pymupdf
+        with pymupdf.open(dest) as d:
+            return d.page_count > 0
+    except Exception:  # noqa: BLE001
+        return False
+
+
+def _fetch(op, url, dest, want):
+    """Download to dest. When the server stops early (fewer bytes than NSE's file name states), ask for the rest
+    with HTTP Range requests and append, up to 8 times."""
+    got = 0
+    with open(dest, "wb") as f:
+        for _ in range(9):
+            h = {"Accept": "application/pdf,*/*"}
+            if got:
+                h["Range"] = f"bytes={got}-"
+            with op.open(urllib.request.Request(url, headers=h), timeout=180) as r:
+                if got and r.status != 206:      # server ignored the Range: start again from the top
+                    f.seek(0)
+                    f.truncate()
+                    got = 0
+                while chunk := r.read(1 << 20):
+                    got += len(chunk)
+                    if got > addco.MAX_PDF:
+                        raise ValueError("the PDF is over 120 MB")
+                    f.write(chunk)
+            if not want or got >= want:
+                break
+    if want and got > want:                      # a cut-off response sometimes carries junk after the real end
+        with open(dest, "r+b") as f:
+            f.truncate(want)
+
+
 def download(op, url, dest):
     if not url.startswith("https://"):
         raise ValueError("report link is not https")
-    with op.open(urllib.request.Request(url, headers={"Accept": "application/pdf,*/*"}), timeout=180) as r, open(dest, "wb") as f:
-        got = 0
-        while chunk := r.read(1 << 20):
-            got += len(chunk)
-            if got > addco.MAX_PDF:
-                raise ValueError("the PDF is over 120 MB")
-            f.write(chunk)
-    if not addco._is_pdf(dest):
-        raise ValueError("NSE did not send a PDF (it may be blocking this network); try again later")
+    want, last = _expected_size(url), "unknown"
+    for u in _mirrors(url):
+        for attempt in range(2):
+            try:
+                _fetch(op, u, dest, want)
+            except ValueError:
+                raise
+            except Exception as e:  # noqa: BLE001
+                last = f"{type(e).__name__}: {e}"
+                continue
+            if not addco._is_pdf(dest):
+                last = "NSE did not send a PDF (it may be blocking this network)"
+                continue
+            if _complete(dest, want):
+                return
+            last = f"incomplete copy from {u.split('/')[2]} ({Path(dest).stat().st_size} bytes" + (f", expected {want})" if want else ")")
+    raise ValueError(f"could not download a complete PDF: {last}; try again later")
 
 
 # ---------------------------------------------------------------- company name -> symbol
@@ -179,7 +245,7 @@ def _run(job, step, short, name):
         import library as lib
         key = ingest.auto_key(name, fy, DOC)
         have = lib.LIB / "originals" / f"{key}.pdf"
-        if have.exists() and addco.reports().get(key, {}).get("url") == r["url"]:
+        if have.exists() and addco.reports().get(key, {}).get("url") == r["url"] and _complete(have, _expected_size(r["url"])):
             pdf = have
             step("Already downloaded earlier")
         else:

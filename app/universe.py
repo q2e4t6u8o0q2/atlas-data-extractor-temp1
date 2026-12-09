@@ -99,8 +99,38 @@ def _plain(s):
     return re.sub(r"\s+", " ", re.sub(r"[.,]", "", s)).strip()
 
 
+_SUFFIX = re.compile(r"\s+(LIMITED|LTD|INC|CO|COMPANY|CORP|CORPORATION)$")
+
+
+def _core(s):
+    """_plain() without a trailing 'Limited' / 'Ltd' ('Bharti Airtel Ltd' = 'Bharti Airtel Limited')."""
+    s = _plain(s)
+    while True:
+        t = _SUFFIX.sub("", s)
+        if t == s or not t:
+            return s
+        s = t
+
+
+def _acronyms(name):
+    """Initials of a company name: 'Larsen & Toubro Limited' -> {'L&T', 'LT'}, 'State Bank of India' -> {'SBOI'}."""
+    words = [w for w in _core(name).split() if w]
+    a = "".join("&" if w == "AND" else w[0] for w in words)
+    return {a, a.replace("&", "")} if len(words) > 1 else set()
+
+
+def _words_match(q, name):
+    """Every word of the query starts a different word of the name, in order ('Sun Pharma' ~ 'Sun Pharmaceutical')."""
+    qw, i = q.split(), 0
+    for w in name.split():
+        if i < len(qw) and w.startswith(qw[i]):
+            i += 1
+    return i == len(qw)
+
+
 def search(q, limit=20):
-    raw, q = (q or "").strip().upper(), _plain(q)   # symbols keep their '&' (M&M); names are compared plain
+    raw, q = (q or "").strip().upper(), _core(q)   # symbols keep their '&' (M&M); names are compared plain
+    raw_core = _SUFFIX.sub("", raw)
     if not q:
         return []
     import market
@@ -109,23 +139,28 @@ def search(q, limit=20):
         pool[s] = dict(v, symbol=s, atlas=bool(v.get("company")))
     for s, v in _load().items():
         pool.setdefault(s, dict(v, symbol=s, atlas=False))
+    alias = {}   # Atlas's own aliases for covered companies ('hul' -> HINDUNILVR.NS)
+    for v in fx.companies_cfg().get("companies", {}).values():
+        for a in v.get("aliases", []):
+            alias.setdefault(_core(a), set()).add(v.get("symbol"))
     scored = []
     for s, v in pool.items():
         short, name = (v.get("short") or s).upper(), _plain(v.get("name"))
-        if short == raw:
+        if short in (raw, raw_core) or s in alias.get(q, ()):
             sc = 0
-        elif short.startswith(raw):
+        elif short.startswith(raw_core):
             sc = 1
-        elif name.startswith(q):
+        elif name.startswith(q) or _core(name) == q or raw_core.replace(" ", "") in _acronyms(v.get("name")):
             sc = 2
-        elif any(w.startswith(q) for w in re.split(r"[\s.&\-]+", name)):
+        elif _words_match(q, name):
             sc = 3
-        elif raw in short or q in name:
+        elif raw_core in short or q in name:
             sc = 4
         else:
             continue
-        scored.append((sc, 0 if v.get("atlas") else 1, len(short), s, v))
-    scored.sort(key=lambda x: x[:4])
+        # same score: covered companies, then the big ones (they carry an index industry), then short symbols
+        scored.append((sc, 0 if v.get("atlas") else 1, 0 if v.get("industry") else 1, len(short), s, v))
+    scored.sort(key=lambda x: x[:5])
     return [{"symbol": s, "short": v.get("short") or s, "name": v.get("name", ""), "kind": v.get("kind", "stock"),
              "exchange": v.get("exchange", ""), "industry": v.get("industry", ""), "atlas": v.get("atlas", False)}
             for *_, s, v in scored[:limit]]

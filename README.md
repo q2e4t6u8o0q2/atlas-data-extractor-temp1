@@ -63,7 +63,21 @@ If you started the tool from inside the Claude desktop app, Windows keeps the fo
 
 ## Getting the data into Atlas
 
-The extractor saves to its own folder, not to Atlas. Atlas only lists companies that are in its own `data\companies.json`, so a company you extract won't show in Atlas until you import it.
+By default the extractor saves to its own folder, not to Atlas. Atlas only lists companies that are in its own `data\companies.json`, so a company you extract won't show in Atlas until you import it.
+
+### Save straight into Atlas (recommended on a PC that runs Atlas)
+
+Tell the extractor where Atlas's data folder is, and **Yes** writes companies, figures, links and the downloaded reports there directly. Either:
+
+- create `app\settings.json` next to `add_company.py`:
+
+  ```json
+  {"data_dir": "D:/IMP/Claude/Atlas/code/atlas-kanishk/data"}
+  ```
+
+- or set the environment variable `ATLAS_DATA_DIR` before starting it (the variable wins over the file).
+
+Reports go to the `library` folder next to that data folder (Atlas's layout); set `library_dir` / `ATLAS_LIBRARY_DIR` to put them elsewhere. Restart the extractor after changing either. Then you don't need the import script below.
 
 ### With the import script (recommended)
 

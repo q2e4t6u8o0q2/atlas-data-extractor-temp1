@@ -10,7 +10,14 @@ import re
 from pathlib import Path
 
 ROOT = Path(__file__).parent
-LIB = ROOT / "library"
+
+
+def _lib():
+    import factors
+    return factors.settings()["library"]
+
+
+LIB = _lib()
 ENTRIES = LIB / "entries"
 INDEX = LIB / "index.json"
 FETCH_LOG = LIB / "fetch_log.csv"

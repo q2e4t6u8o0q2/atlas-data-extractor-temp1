@@ -9,6 +9,7 @@ Prices live in data/prices/<SYMBOL>.csv (date,close[,volume]); symbols come from
 import csv
 import json
 import math
+import os
 from datetime import date, timedelta
 from pathlib import Path
 
@@ -17,8 +18,30 @@ from formulas import _get, compute_all, growth, ratio
 ROOT = Path(__file__).parent
 
 
+def settings():
+    """Where the extractor keeps its data. By default next to the program (app/data, app/library). To save straight
+    into Atlas instead, set ATLAS_DATA_DIR (and optionally ATLAS_LIBRARY_DIR) in the environment, or put the same
+    keys in app/settings.json: {"data_dir": "D:/.../atlas-kanishk/data", "library_dir": "D:/.../atlas-kanishk/library"}.
+    Library defaults to a folder called `library` next to the data folder, which is Atlas's layout."""
+    cfg = {}
+    p = ROOT / "settings.json"
+    if p.exists():
+        try:
+            cfg = json.loads(p.read_text(encoding="utf-8"))
+        except ValueError:
+            cfg = {}
+    data = os.getenv("ATLAS_DATA_DIR") or cfg.get("data_dir")
+    lib = os.getenv("ATLAS_LIBRARY_DIR") or cfg.get("library_dir")
+    data = Path(data) if data else ROOT / "data"
+    if lib:
+        lib = Path(lib)
+    else:
+        lib = data.parent / "library" if (os.getenv("ATLAS_DATA_DIR") or cfg.get("data_dir")) else ROOT / "library"
+    return {"data": data, "library": lib}
+
+
 def _data():
-    return ROOT / "data"
+    return settings()["data"]
 
 
 def companies_cfg():

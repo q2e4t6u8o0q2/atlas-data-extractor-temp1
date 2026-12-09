@@ -9,3 +9,4 @@ app/logs/
 app/data/review/
 app/data/tables/
 app/data/*.bak
+app/settings.json
