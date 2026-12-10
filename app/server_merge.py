@@ -143,6 +143,38 @@ def copy_library(src, lib):
     return n
 
 
+def merge_extra(bundle, data):
+    """NSE catalogue/XBRL copied; period figures and checks replace only this symbol's rows (all other rows kept)."""
+    import csv
+    ex = bundle / "extra"
+    n = 0
+    if not ex.exists():
+        return n
+    n += copy_library(ex / "filings_nse", data / "filings_nse")
+    for fn in ("period_figures.csv", "period_checks.csv"):
+        src = ex / fn
+        if not src.exists():
+            continue
+        with open(src, encoding="utf-8", newline="") as f:
+            r = csv.DictReader(f)
+            new, cols = list(r), r.fieldnames
+        if not new:
+            continue
+        sym = new[0]["symbol"]
+        dst = data / fn
+        old = []
+        if dst.exists():
+            with open(dst, encoding="utf-8", newline="") as f:
+                old = [x for x in csv.DictReader(f) if x.get("symbol") != sym]
+        _bak(dst)
+        with open(dst, "w", encoding="utf-8", newline="") as f:
+            w = csv.DictWriter(f, fieldnames=cols, extrasaction="ignore")
+            w.writeheader()
+            w.writerows(old + new)
+        n += len(new)
+    return n
+
+
 def merge(bundle, atlas):
     bundle, atlas = Path(bundle), Path(atlas)
     b = json.loads((bundle / "bundle.json").read_text(encoding="utf-8"))
@@ -154,6 +186,7 @@ def merge(bundle, atlas):
     out["reports"] = merge_reports(data, b.get("reports", {}))
     out["links"] = merge_links(data, b["company"], b["doc_key"], b.get("links"))
     out["library_files"] = copy_library(bundle / "library", atlas / "library")
+    out["period_rows"] = merge_extra(bundle, data)
     return out
 
 

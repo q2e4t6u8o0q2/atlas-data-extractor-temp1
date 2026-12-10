@@ -169,3 +169,19 @@ def test_push_reports_failure(tmp_path, monkeypatch):
     r = sp.push("A", "K", cfg={"host": "h", "dir": "atlas"},
                 run=lambda cmd, **kw: subprocess.CompletedProcess(cmd, 255, "", "ssh: connect to host h port 22: timed out"))
     assert not r["ok"] and "timed out" in r["message"]
+
+
+def test_merge_extra_replaces_only_that_symbol(tmp_path):
+    data = tmp_path / "atlas" / "data"
+    head = ["symbol", "company", "period", "field", "value"]
+    _csv(data / "period_figures.csv", [{"symbol": "TITAN", "company": "Titan", "period": "old", "field": "revenue", "value": "1"},
+                                       {"symbol": "ITC", "company": "ITC", "period": "FY2025", "field": "revenue", "value": "7"}], head)
+    b = tmp_path / "bundle"
+    _csv(b / "extra" / "period_figures.csv", [{"symbol": "TITAN", "company": "Titan", "period": "Q1-FY2026", "field": "revenue", "value": "9"}], head)
+    (b / "extra" / "filings_nse" / "TITAN").mkdir(parents=True)
+    (b / "extra" / "filings_nse" / "TITAN" / "catalogue.json").write_text("{}", encoding="utf-8")
+    assert sm.merge_extra(b, data) == 2
+    rows = _read(data / "period_figures.csv")
+    assert {(r["symbol"], r["period"]) for r in rows} == {("ITC", "FY2025"), ("TITAN", "Q1-FY2026")}
+    assert (data / "filings_nse" / "TITAN" / "catalogue.json").exists()
+    assert sm.merge_extra(b, data) == 1 and len(_read(data / "period_figures.csv")) == 2   # repeat is safe

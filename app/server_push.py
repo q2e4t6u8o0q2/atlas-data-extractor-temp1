@@ -76,8 +76,44 @@ def bundle(name, doc_key, dest):
                 shutil.copy2(lib / rel, dest / "library" / rel)
         if (lib / "tables" / k).is_dir():
             shutil.copytree(lib / "tables" / k, dest / "library" / "tables" / k)
+    _extras(name, cos[name], data, lib, dest)
     shutil.copy2(HERE / "server_merge.py", dest / "server_merge.py")
     return dest
+
+
+def _extras(name, entry, data, lib, dest):
+    """Everything gathered beyond the latest report: every library document of the company (older annual reports,
+    BRSR; keyed by its document prefix), the NSE catalogue + XBRL, and its per-period figures and checks."""
+    sym = (entry.get("symbol") or "").removesuffix(".NS")
+    try:
+        import ingest
+        pre = ingest.company_prefix(name, sym)
+    except Exception:  # noqa: BLE001
+        pre = sym
+    if pre:
+        for sub, pat in (("entries", pre + "-*.jsonl"), ("originals", pre + "-*.pdf")):
+            for f in (lib / sub).glob(pat) if (lib / sub).is_dir() else []:
+                (dest / "library" / sub).mkdir(parents=True, exist_ok=True)
+                shutil.copy2(f, dest / "library" / sub / f.name)
+        t = lib / "tables"
+        for d in (t.glob(pre + "-*") if t.is_dir() else []):
+            if d.is_dir() and not (dest / "library" / "tables" / d.name).exists():
+                shutil.copytree(d, dest / "library" / "tables" / d.name)
+    nse = data / "filings_nse" / sym
+    if sym and nse.is_dir():
+        shutil.copytree(nse, dest / "extra" / "filings_nse" / sym, ignore=shutil.ignore_patterns("pdf"))
+    for fn in ("period_figures.csv", "period_checks.csv"):
+        p = data / fn
+        if sym and p.exists():
+            with open(p, encoding="utf-8", newline="") as f:
+                r = csv.DictReader(f)
+                rows = [x for x in r if x.get("symbol") == sym]
+                cols = r.fieldnames
+            (dest / "extra").mkdir(parents=True, exist_ok=True)
+            with open(dest / "extra" / fn, "w", encoding="utf-8", newline="") as f:
+                w = csv.DictWriter(f, fieldnames=cols)
+                w.writeheader()
+                w.writerows(rows)
 
 
 def _ssh_opts(cfg):
@@ -161,7 +197,7 @@ def push(name, doc_key, cfg=None, run=subprocess.run):
     rows = detail.get("rows", {})
     msg = (f"Saved on the server ({cfg['host']}): company {detail.get('company_entry')}, "
            f"{rows.get('added', 0)} figure rows added, {rows.get('updated', 0)} updated, "
-           f"{detail.get('library_files', 0)} report files copied")
+           f"{detail.get('library_files', 0)} report files copied, {detail.get('period_rows', 0)} period rows")
     if detail.get("prices"):
         msg += f"; prices: {detail['prices']}"
     return {"ok": True, "message": msg + pdf_note, "detail": detail}
