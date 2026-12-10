@@ -30,6 +30,23 @@ def _pdf_ok(b):
 
 
 def _fetch(nse, url):
+    """Try the .in host, then the .com mirror (one of them often 404s or truncates a file the other serves)."""
+    alts = [url, url.replace("nsearchives.nseindia.in", "nsearchives.nseindia.com") if ".nseindia.in" in url
+            else url.replace(".nseindia.com", ".nseindia.in")]
+    last = None
+    for u in alts:
+        try:
+            b = _fetch_one(nse, u)
+            if b:
+                return b
+        except Exception as e:  # noqa: BLE001
+            last = e
+    if last:
+        raise last
+    return None
+
+
+def _fetch_one(nse, url):
     want = re.search(r"_(\d{6,9})_\d{10,14}\.(?:pdf|zip)$", url)
     for _ in range(6):
         b = nse.get(url, raw=True)
@@ -67,13 +84,16 @@ def run(symbol, company, kinds=("annual_report", "brsr"), fy_from=2022, fy_to=20
                 key += "B"   # a second filing for the same year (revised report)
             tmp = fx._data() / "filings_nse" / symbol / "pdf" / f"{key}.pdf"
             tmp.parent.mkdir(parents=True, exist_ok=True)
-            b = _fetch(nse, d["url"])
-            if not b:
-                d["error"] = "download incomplete"
-                gaps.append((kind, d["fy"], "download incomplete"))
+            try:
+                b = _fetch(nse, d["url"])
+                if not b:
+                    raise ValueError("download incomplete or no PDF inside the zip")
+                tmp.write_bytes(b)
+                r = ingest.ingest(tmp, company, f"FY{d['fy']}", doc, d["url"], key, text_only=True)
+            except Exception as e:  # noqa: BLE001  one bad document never stops the others
+                d["error"] = f"{type(e).__name__}: {e}"[:200]
+                gaps.append((kind, d["fy"], d["error"]))
                 continue
-            tmp.write_bytes(b)
-            r = ingest.ingest(tmp, company, f"FY{d['fy']}", doc, d["url"], key, text_only=True)
             d["library_id"] = r.get("doc_id") or key
             d["read_level"] = "text"
             d["pages"] = r.get("pages")
