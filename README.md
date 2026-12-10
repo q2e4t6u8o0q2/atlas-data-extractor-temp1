@@ -65,6 +65,16 @@ If you started the tool from inside the Claude desktop app, Windows keeps the fo
 
 By default the extractor saves to its own folder, not to Atlas. Atlas only lists companies that are in its own `data\companies.json`, so a company you extract won't show in Atlas until you import it.
 
+### Save to the Atlas server too
+
+Add a `server` entry to `app\settings.json` and **Yes** also sends the company to the Atlas server over SSH (the figures, approvals, report record, links and the report's pages/PDF/tables), then merges it there with `server_merge.py`: it adds what is new, keeps everything else on the server, and keeps a `.bak` of each file it changes. Sending twice changes nothing. If the copy fails, the page says so and has a **Send to server again** button; the save on this PC is kept either way.
+
+```json
+{"server": {"host": "<server address>", "user": "<ssh user>", "key": "C:/Users/<you>/.ssh/<key file>", "dir": "atlas"}}
+```
+
+`dir` is the Atlas folder on the server, relative to the home folder. The key must work without a password (Windows' own `ssh`/`scp` are used). Or set `ATLAS_SERVER` (user@host), `ATLAS_SERVER_KEY`, `ATLAS_SERVER_DIR`. Without it, nothing is sent.
+
 ### Save straight into Atlas (recommended on a PC that runs Atlas)
 
 Tell the extractor where Atlas's data folder is, and **Yes** writes companies, figures, links and the downloaded reports there directly. Either:

@@ -27,7 +27,7 @@ def settings():
     p = ROOT / "settings.json"
     if p.exists():
         try:
-            cfg = json.loads(p.read_text(encoding="utf-8"))
+            cfg = json.loads(p.read_text(encoding="utf-8-sig"))   # PowerShell 5 writes a BOM
         except ValueError:
             cfg = {}
     env_data = os.getenv("ATLAS_DATA") or os.getenv("ATLAS_DATA_DIR")   # ATLAS_DATA: the same name Atlas itself reads

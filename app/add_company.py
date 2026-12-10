@@ -43,6 +43,7 @@ import addco  # noqa: E402
 import factors as fx  # noqa: E402
 import links_core  # noqa: E402
 import pdf_tables as pt  # noqa: E402
+import server_push  # noqa: E402
 import universe  # noqa: E402
 
 APPROVER = os.environ.get("ATLAS_APPROVER") or os.environ.get("USERNAME") or "this PC"
@@ -415,6 +416,26 @@ def yes(jid: str, body: dict = Body(default={})):
             job["result"]["links_saved"] = save_links(job, body.get("off") or [])
     except (ValueError, KeyError) as e:
         raise HTTPException(400, str(e))
+    job["result"]["server"] = _push(job)
+    return job["result"]
+
+
+def _push(job):
+    """After a save on this PC: send the company to the Atlas server too (off unless settings.json names a server)."""
+    if not server_push.config():
+        return None
+    try:
+        return server_push.push(job["name"], job["doc_key"])
+    except Exception as e:  # noqa: BLE001  the PC save already worked; report, don't lose it
+        return {"ok": False, "message": f"Server copy failed: {e}"}
+
+
+@app.post("/push/{jid}")
+def push_again(jid: str):
+    job = JOBS.get(jid)
+    if not job or not job.get("result"):
+        raise HTTPException(400, "Save on this PC first")
+    job["result"]["server"] = _push(job)
     return job["result"]
 
 
@@ -467,6 +488,8 @@ function linksCard(j){const L=j.links;if(!L)return j.links_error?'<div class="ca
     const bad=(L.bad_quotes||[]).includes(x.id);
     return '<label class="row"><b>'+(j.result?'':'<input type="checkbox" value="'+x.id+'" '+(OFF.has(x.id)||bad?'':'checked')+(bad?' disabled':'')+'> ')+who+tag+'</b><span class="v">'+num(x.value)+' <span class="m">'+esc(x.unit)+' '+pg(x)+'</span></span></label>'}).join('')}
   return h+'</div>'}
+function serverCard(s){if(!s)return '<div class="card m">Saved on this PC only (no server set in settings.json).</div>';
+  return s.ok?'<div class="card ok">'+esc(s.message)+'. Refresh Atlas to see it.</div>':'<div class="card err">Saved on this PC, but not on the server. '+esc(s.message)+' <button id="pushagain">Send to server again</button></div>'}
 async function poll(){let j;try{j=await call('/job/'+J)}catch(e){return}
   $('#go').disabled=j.state==='running';if(j.state!=='running')clearInterval(timer);
   const alt=ALT.length?'<div class="alt m">Wrong company? '+ALT.map((m,i)=>'<button onclick="pick('+i+')">'+esc(m.name)+' ('+esc(m.short)+')</button>').join('')+'</div>':'';
@@ -479,11 +502,11 @@ async function poll(){let j;try{j=await call('/job/'+J)}catch(e){return}
       h+='<div class="card"><h2>'+esc(g.fy)+' · '+esc(g.basis)+'</h2>'+g.ok.map(x=>'<div class="row"><b><span class="ok">✓</span> '+esc(x.name)+'</b><span class="v">'+num(x.value)+' <span class="m">'+pg(x)+'</span></span></div>').join('')+
         g.bad.map(x=>'<div class="row"><b><span class="bad">✗</span> '+esc(x.name)+'<br><span class="m">'+esc(x.why)+'</span></b><span class="v">'+num(x.value)+' <span class="m">'+pg(x)+'</span></span></div>').join('')+'</div>'}
     h+=linksCard(j);
-    h+=j.result?'<div class="card ok">Saved. '+esc(j.result.saved.join('; ')||'no figures')+(j.result.skipped.length?' <span class="bad">Not saved: '+esc(j.result.skipped.join('; '))+'</span>':'')+'</div>':
+    h+=j.result?'<div class="card ok">Saved. '+esc(j.result.saved.join('; ')||'no figures')+(j.result.skipped.length?' <span class="bad">Not saved: '+esc(j.result.skipped.join('; '))+'</span>':'')+'</div>'+serverCard(j.result.server):
       '<div class="card"><p>Figures in '+esc(r.published?'the report filed '+r.published:'the report')+', in the unit the report prints (usually ₹ crore). ✓ = passed every check. ✗ = failed a check and will <b>not</b> be saved.</p>'+
       '<button class="p" id="yes" '+(n?'':'disabled')+'>Yes, add '+esc(j.name)+(j.in_atlas?'':' to Atlas')+' and save '+n+' figures'+(j.links?' and the ticked links':'')+'</button> <a href="/export/'+J+'"><button>Save to a file first</button></a> <button onclick="location.reload()">No</button>'+
       '<p class="m">The file opens in Excel: every figure with its value, page, whether it passed, and a link to that page of the report. Saving the file changes nothing in Atlas.</p></div>'}
-  out.innerHTML=h;const y=$('#yes');if(y)y.onclick=async()=>{y.disabled=true;y.textContent='Saving…';
+  out.innerHTML=h;const pa=$('#pushagain');if(pa)pa.onclick=async()=>{pa.disabled=true;pa.textContent='Sending…';try{await call('/push/'+J,{})}catch(e){alert(e.message)}poll()};const y=$('#yes');if(y)y.onclick=async()=>{y.disabled=true;y.textContent='Saving…';
     try{const off=[...document.querySelectorAll('.card input[type=checkbox]')].filter(b=>!b.checked).map(b=>b.value);await call('/yes/'+J,{off});poll()}catch(e){y.disabled=false;y.textContent='Try again';alert(e.message)}}}
 </script></html>"""
 
